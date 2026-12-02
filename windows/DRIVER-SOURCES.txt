@@ -1,0 +1,15 @@
+Virtual Display Driver:
+https://github.com/VirtualDrivers/Virtual-Display-Driver
+Release pinned by this project: 25.7.23
+Signed x64 driver archive:
+https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualDisplayDriver-x86.Driver.Only.zip
+
+NefCon device installer:
+https://github.com/nefarius/nefcon
+Release pinned by this project: v1.14.0
+https://github.com/nefarius/nefcon/releases/download/v1.14.0/nefcon_v1.14.0.zip
+
+The driver installation script follows the public installation procedure documented in:
+https://github.com/VirtualDrivers/Virtual-Display-Driver/blob/master/Community%20Scripts/silent-install.ps1
+
+Driver project licensing: MIT (see upstream repository).
