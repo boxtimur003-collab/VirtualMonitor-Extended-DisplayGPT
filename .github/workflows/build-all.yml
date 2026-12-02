@@ -1,0 +1,133 @@
+name: Build VirtualMonitor Extended Display
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build receiver
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-build
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  windows:
+    name: Build Windows EXE and fetch signed display driver
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build dependencies
+        run: python -m pip install -r windows/requirements-build.txt
+      - name: Build standalone Windows EXE
+        run: >-
+          pyinstaller
+          --noconfirm
+          --clean
+          --onefile
+          --windowed
+          --name VirtualMonitor
+          --collect-all mss
+          --distpath win-package
+          windows/desktop_app.py
+      - name: Download signed virtual display driver and NefCon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $drivers = Join-Path $env:GITHUB_WORKSPACE "win-package\Drivers"
+          New-Item -ItemType Directory -Force -Path $drivers | Out-Null
+          $nefconZip = Join-Path $env:RUNNER_TEMP "nefcon.zip"
+          $vddZip = Join-Path $env:RUNNER_TEMP "vdd.zip"
+
+          Invoke-WebRequest `
+            -Uri "https://github.com/nefarius/nefcon/releases/download/v1.14.0/nefcon_v1.14.0.zip" `
+            -OutFile $nefconZip
+          Invoke-WebRequest `
+            -Uri "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualDisplayDriver-x86.Driver.Only.zip" `
+            -OutFile $vddZip
+
+          Expand-Archive -Path $nefconZip -DestinationPath (Join-Path $drivers "NefCon") -Force
+          Expand-Archive -Path $vddZip -DestinationPath $drivers -Force
+          Copy-Item windows/Install-VirtualDisplayDriver.ps1 $drivers
+          Copy-Item windows/DRIVER-SOURCES.txt $drivers
+
+          Invoke-WebRequest `
+            -Uri "https://raw.githubusercontent.com/VirtualDrivers/Virtual-Display-Driver/master/LICENSE" `
+            -OutFile (Join-Path $drivers "VIRTUAL-DISPLAY-DRIVER-LICENSE.txt")
+          Invoke-WebRequest `
+            -Uri "https://raw.githubusercontent.com/nefarius/nefcon/master/LICENSE" `
+            -OutFile (Join-Path $drivers "NEFCON-LICENSE.txt")
+
+          $expected = @(
+            (Join-Path $drivers "NefCond
+efconw.exe"),
+            (Join-Path $drivers "VirtualDisplayDriver\MttVDD.inf"),
+            (Join-Path $drivers "VirtualDisplayDriver\mttvdd.cat")
+          )
+          foreach ($file in $expected) {
+            if (!(Test-Path $file)) { throw "Driver package layout unexpected; missing: $file" }
+          }
+
+          Get-ChildItem $drivers -Recurse -File |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $($_.Path)" } |
+            Out-File (Join-Path $drivers "SHA256SUMS.txt") -Encoding utf8
+      - name: Add installation guide
+        shell: pwsh
+        run: |
+          Copy-Item INSTALL_RU.txt win-package
+          Copy-Item README.md win-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: win-package
+          if-no-files-found: error
+
+  final-package:
+    name: Pack final ZIP with APK, EXE and driver
+    runs-on: ubuntu-latest
+    needs: [android, windows]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-build
+          path: package/Android
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-build
+          path: package/Windows
+      - name: Add top-level guide and notices
+        run: |
+          cp INSTALL_RU.txt package/INSTALL_RU.txt
+          cp README.md package/README.md
+      - name: Create single ZIP
+        run: |
+          cd package
+          zip -r ../VirtualMonitor-Extended-Display.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VirtualMonitor-FINAL-ZIP
+          path: VirtualMonitor-Extended-Display.zip
+          if-no-files-found: error
